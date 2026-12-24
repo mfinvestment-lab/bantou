@@ -536,8 +536,10 @@ export async function usageFactors(env, { fresh = false, days = 90 } = {}) {
   for (const f of Object.keys(FAC)) {
     const bk = (await getBookings(token, `propertyId=${BEDS24_PROPERTIES[f].propId}&departureFrom=${from}&arrivalTo=${add(today, 60)}`)).filter(b => b.status !== "cancelled" && b.status !== "black");
     const ratios = {};
-    for (let d = from; d < today; d = add(d, 1)) {
-      const rep = await env.KV.get(`linenuse:${d}:${f}`, "json");
+    const dates = []; for (let d = from; d < today; d = add(d, 1)) dates.push(d);
+    const reps = await Promise.all(dates.map(d => env.KV.get(`linenuse:${d}:${f}`, "json")));
+    for (let i = 0; i < dates.length; i++) {
+      const d = dates[i], rep = reps[i];
       if (!rep) continue;
       const st = setupFor(f, bk, d), est = usage(f, st.n, st.k);
       if (st.full) continue; // 次の予約まで間があり定員で見積もった清掃は、実際のセット数と比べられないので補正に使わない
@@ -550,6 +552,6 @@ export async function usageFactors(env, { fresh = false, days = 90 } = {}) {
       out[f][it] = { samples: r.length, median: m == null ? null : Math.round(m * 100) / 100, factor: m == null ? 1 : Math.round(Math.min(FACTOR_HI, Math.max(FACTOR_LO, m)) * 100) / 100, applied: r.length >= FACTOR_MIN };
     }
   }
-  await env.KV.put("linen:factors", JSON.stringify(out), { expirationTtl: 60 * 60 * 12 });
+  await env.KV.put("linen:factors", JSON.stringify(out), { expirationTtl: 60 * 60 * 36 }); // 毎朝のcronで作り直す
   return out;
 }

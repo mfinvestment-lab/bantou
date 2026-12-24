@@ -339,6 +339,7 @@ export default {
       try { await haru(env).push(env.OWNER_USER_ID, msg); } catch (e) { console.error("エラー通知失敗:", e.message); }
     };
     if (event.cron === "0 23 * * *") {
+      ctx.waitUntil(import("./linen.js").then(l => l.usageFactors(env, { fresh: true })).catch(e => console.error("usageFactors", e.message))); // 発注案を速くするため先に計算しておく
       ctx.waitUntil(import("./dash.js").then(m => m.warmDashboard(env, { sales: true })));
       ctx.waitUntil(import("./brief.js").then(m => m.sendMorningBrief(env)).then(r => console.log("morning brief", JSON.stringify(r).slice(0, 200))).catch(e => notifyOwner(`⚠️ 朝の要約エラー: ${e.message}`)));
       ctx.waitUntil(

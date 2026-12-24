@@ -60,7 +60,15 @@ export async function handleSoraEvent(env, event) {
       } catch (e) { await sora(env).reply(event.replyToken, `⚠️ 棚卸依頼に失敗：${e.message.slice(0, 150)}`); }
       return;
     }
-    if ((/^(リネン発注案|小屋|小屋在庫|未補充|小屋クリア)$/.test(text) || text.startsWith("小屋登録")) && (await lm.handleLinenCommand(env, event, text))) return;
+    if (/^(リネン発注案|小屋|小屋在庫|未補充|小屋クリア)$/.test(text) || text.startsWith("小屋登録")) {
+      // 失敗しても黙らずに理由を返す（以前は try の外で、エラー時に返事が来なかった）
+      try { if (await lm.handleLinenCommand(env, event, text)) return; }
+      catch (e) {
+        console.error("リネンコマンドエラー:", e.message, e.stack);
+        try { await sora(env).reply(event.replyToken, `⚠️ ${text}に失敗しました：${e.message.slice(0, 200)}\nもう一度送ってみてください。続く場合はこの文面を開発担当に共有してください。`); } catch {}
+        return;
+      }
+    }
   }
   const [head, ...restLines] = text.split("\n");
   const [cmd, ...args] = head.trim().split(/\s+/);
