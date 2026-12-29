@@ -464,6 +464,26 @@ export async function handleLinenEditText(env, event) {
 /** SORAのテキストコマンド。処理したら true */
 export async function handleLinenCommand(env, event, text) {
   const line = sora(env);
+  // 「リネン発注案 1/6」：納品日を指定して、その日の分だけ発注案を作る（年末年始のまとめ発注など）
+  const dm = text.match(/^リネン発注案\s*(\d{1,2})\/(\d{1,2})$/);
+  if (dm) {
+    const today = todayJST();
+    let y = Number(today.slice(0, 4));
+    const mo = Number(dm[1]), dd = Number(dm[2]);
+    if (mo < Number(today.slice(5, 7))) y++;
+    const D = `${y}-${String(mo).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+    const area = Object.keys(DELIVERY_DOW).find(a => DELIVERY_DOW[a].includes(dow(D)));
+    if (!area) { await line.reply(event.replyToken, `${mdw(D)}は納品日ではありません（富士宮は水・土、静岡は月・木）。`); return true; }
+    if (vendorOff(area, D)) { await line.reply(event.replyToken, `${mdw(D)}は業者の休業日のため、${area}の納品はありません。`); return true; }
+    if (D <= today) { await line.reply(event.replyToken, `${mdw(D)}は過ぎています。明日以降の納品日を指定してください。`); return true; }
+    let nominal = null;
+    for (let i = 1; i <= 3 && !nominal; i++) { const n = add(D, -i); if (ORDER_DOW[dow(n)]?.[area] === i) nominal = n; }
+    const o = await computeOrder(env, { today, nominal });
+    o.areas = o.areas.filter(a => a.area === area);
+    o.text = orderText(o);
+    await pushDraft(env, o, { reply: event.replyToken });
+    return true;
+  }
   if (text === "リネン発注案") {
     const today = todayJST();
     let nominal = await orderNominalFor(env, today);
