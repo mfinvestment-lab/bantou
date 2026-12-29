@@ -213,6 +213,8 @@ export async function computeOrder(env, { today = todayJST(), nominal } = {}) {
     if (vendorOff(area, delivery)) {
       // 業者の休業で納品がない：次の納品日まで今の在庫で回す（足りない品目は⚠）
       a.closed = true; a.skip = true; a.next = delivery; a.nextReal = nextDelivery(area, delivery);
+      // 静岡は休業明けの納品日にゲストが滞在中ならその回も飛ぶので、さらに次の納品日まで見る
+      if (area === "静岡") while (occupied(bk[facs[0]], a.nextReal)) a.nextReal = nextDelivery(area, a.nextReal);
     } else if (area === "静岡") {
       const f = facs[0];
       a.skip = occupied(bk[f], delivery);
