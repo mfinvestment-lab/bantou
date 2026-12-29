@@ -98,8 +98,8 @@ export async function orderNominalFor(env, today = todayJST()) {
 //   2026年末年始：静岡（昭和町）12/28まで・1/4から、富士宮 12/30まで・1/6から
 const VENDOR_OFF = { "富士宮": [["2026-12-31", "2027-01-05"]], "静岡": [["2026-12-29", "2027-01-03"]] };
 // 一時的な常備数の上乗せ（緊急時に備えて多めに持つ期間）。納品日がこの期間に入る発注に効く
-//   2026年末年始：タオル中心に多め（オーナー指示 12/29）
-const PAR_BOOST = [{ from: "2026-12-30", to: "2027-01-07", add: { "バスタオル": 20, "フェイスタオル": 20, "シングルシーツ": 5, "シングルカバー": 5, "ダブルシーツ": 2, "ダブルカバー": 2, "枕カバー": 10, "バスマット": 2 }, label: "年末年始" }];
+//   2026年末年始：タオル中心に多め（オーナー指示 12/29）。静岡の1/7は通常の常備数でよい → 1/6納品分まで
+const PAR_BOOST = [{ from: "2026-12-30", to: "2027-01-06", add: { "バスタオル": 20, "フェイスタオル": 20, "シングルシーツ": 5, "シングルカバー": 5, "ダブルシーツ": 2, "ダブルカバー": 2, "枕カバー": 10, "バスマット": 2 }, label: "年末年始" }];
 const parBoost = (d) => PAR_BOOST.find(b => d >= b.from && d <= b.to);
 const vendorOff = (area, d) => (VENDOR_OFF[area] || []).some(([a, b]) => d >= a && d <= b);
 const nextDelivery = (area, after) => { for (let i = 1; i <= 21; i++) { const s = add(after, i); if (DELIVERY_DOW[area].includes(dow(s)) && !vendorOff(area, s)) return s; } };
