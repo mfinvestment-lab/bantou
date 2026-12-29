@@ -97,6 +97,10 @@ export async function orderNominalFor(env, today = todayJST()) {
 // リネン業者の休業（この期間の納品はない）。ゆーかさんの連絡に合わせて追加する
 //   2026年末年始：静岡（昭和町）12/28まで・1/4から、富士宮 12/30まで・1/6から
 const VENDOR_OFF = { "富士宮": [["2026-12-31", "2027-01-05"]], "静岡": [["2026-12-29", "2027-01-03"]] };
+// 一時的な常備数の上乗せ（緊急時に備えて多めに持つ期間）。納品日がこの期間に入る発注に効く
+//   2026年末年始：タオル中心に多め（オーナー指示 12/29）
+const PAR_BOOST = [{ from: "2026-12-30", to: "2027-01-07", add: { "バスタオル": 20, "フェイスタオル": 20, "シングルシーツ": 5, "シングルカバー": 5, "ダブルシーツ": 2, "ダブルカバー": 2, "枕カバー": 10, "バスマット": 2 }, label: "年末年始" }];
+const parBoost = (d) => PAR_BOOST.find(b => d >= b.from && d <= b.to);
 const vendorOff = (area, d) => (VENDOR_OFF[area] || []).some(([a, b]) => d >= a && d <= b);
 const nextDelivery = (area, after) => { for (let i = 1; i <= 21; i++) { const s = add(after, i); if (DELIVERY_DOW[area].includes(dow(s)) && !vendorOff(area, s)) return s; } };
 
@@ -228,7 +232,10 @@ export async function computeOrder(env, { today = todayJST(), nominal } = {}) {
       const before = sumUse(cl, today, delivery);          // 納品日の清掃までは手元の在庫で回す（納品当日分は使えない）
       const need = sumUse(cl, add(delivery, 1), coverEnd);  // 次の納品日までに使う分
       const rows = [];
+      const boost = parBoost(delivery);                      // 一時的な上乗せ（年末年始など）
+      if (boost) a.boost = boost.label;
       for (const it of Object.keys(cfg.par)) {
+        const par = cfg.par[it] + (boost?.add?.[it] || 0);
         const inSheet = sheet[f]?.[it] ?? 0;
         const inShed = cfg.area === "富士宮" ? (shed[f]?.[it] || 0) : 0;
         const inPend = pending.filter(p => p.f === f).reduce((s, p) => s + (p.items[it] || 0), 0);
@@ -237,13 +244,13 @@ export async function computeOrder(env, { today = todayJST(), nominal } = {}) {
         if (!a.skip) {
           // 納品時に常備数以上。次の納品時点で常備数を割り込むのは最大10枚まで。
           // すでに割り込んだ状態で納品を迎える（2回連続になる）ときは最大5枚まで
-          const dip = projected < cfg.par[it] ? DIP_REPEAT : DIP_MAX;
-          const target = Math.max(cfg.par[it], need[it] + Math.max(0, cfg.par[it] - dip));
+          const dip = projected < par ? DIP_REPEAT : DIP_MAX;
+          const target = Math.max(par, need[it] + Math.max(0, par - dip));
           const short = target - projected;
           if (short > 0) qty = Math.ceil(short / UNIT[it]) * UNIT[it];
         }
         const after = projected + qty;
-        rows.push({ item: it, sheet: inSheet, shed: inShed, pending: inPend, before: before[it], projected, qty, after, par: cfg.par[it], need: need[it], short: after < need[it] });
+        rows.push({ item: it, sheet: inSheet, shed: inShed, pending: inPend, before: before[it], projected, qty, after, par, need: need[it], short: after < need[it] });
       }
       a.facilities.push({ f, label: cfg.label, rows, cleanings: cl.map(c => ({ date: c.date, n: c.n, k: c.k, basis: c.basis })) });
     }
@@ -277,7 +284,7 @@ const T = (text, o = {}) => ({ type: "text", text: String(text), wrap: true, siz
 function card(o, id) {
   const body = [];
   for (const a of o.areas) {
-    body.push(T(a.closed ? `${a.area}：${mdw(a.delivery)} 業者休業のため納品なし → 次の納品 ${mdw(a.nextReal)}まで今の在庫で` : a.skip ? `${a.area}：${mdw(a.delivery)} 連泊中のため納品なし` : `${a.area}：${mdw(a.delivery)} 納品 → ${mdw(a.next)}まで${a.extendedFrom ? `（${md(a.extendedFrom)}は連泊でスキップ見込み）` : ""}`, { weight: "bold", size: "sm", margin: body.length ? "lg" : "none" }));
+    body.push(T(a.closed ? `${a.area}：${mdw(a.delivery)} 業者休業のため納品なし → 次の納品 ${mdw(a.nextReal)}まで今の在庫で` : a.skip ? `${a.area}：${mdw(a.delivery)} 連泊中のため納品なし` : `${a.area}：${mdw(a.delivery)} 納品 → ${mdw(a.next)}まで${a.extendedFrom ? `（${md(a.extendedFrom)}は連泊でスキップ見込み）` : ""}${a.boost ? `［${a.boost}の上乗せあり：常備数を多めに計算］` : ""}`, { weight: "bold", size: "sm", margin: body.length ? "lg" : "none" }));
     for (const f of a.facilities) {
       const cl = f.cleanings.map(c => `${md(c.date)} ${c.n}名${c.k}泊`).join("・") || "清掃なし";
       body.push(T(`【${f.label}】清掃 ${cl}`, { color: "#555555", margin: "sm" }));
