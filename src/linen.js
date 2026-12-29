@@ -94,7 +94,11 @@ export async function orderNominalFor(env, today = todayJST()) {
   }
   return null;
 }
-const nextDelivery = (area, after) => { for (let i = 1; i <= 7; i++) { const s = add(after, i); if (DELIVERY_DOW[area].includes(dow(s))) return s; } };
+// リネン業者の休業（この期間の納品はない）。ゆーかさんの連絡に合わせて追加する
+//   2026年末年始：静岡（昭和町）12/28まで・1/4から、富士宮 12/30まで・1/6から
+const VENDOR_OFF = { "富士宮": [["2026-12-31", "2027-01-05"]], "静岡": [["2026-12-29", "2027-01-03"]] };
+const vendorOff = (area, d) => (VENDOR_OFF[area] || []).some(([a, b]) => d >= a && d <= b);
+const nextDelivery = (area, after) => { for (let i = 1; i <= 21; i++) { const s = add(after, i); if (DELIVERY_DOW[area].includes(dow(s)) && !vendorOff(area, s)) return s; } };
 
 // ---- 予約 → 清掃ごとの使用数 ----
 function usage(f, n, nights) {
@@ -206,7 +210,10 @@ export async function computeOrder(env, { today = todayJST(), nominal } = {}) {
       bk[f] = (await getBookings(token, `propertyId=${BEDS24_PROPERTIES[f].propId}&departureFrom=${today}&arrivalTo=${add(fetchTo, 30)}`))
         .filter(b => b.status !== "cancelled" && b.status !== "black");
     }
-    if (area === "静岡") {
+    if (vendorOff(area, delivery)) {
+      // 業者の休業で納品がない：次の納品日まで今の在庫で回す（足りない品目は⚠）
+      a.closed = true; a.skip = true; a.next = delivery; a.nextReal = nextDelivery(area, delivery);
+    } else if (area === "静岡") {
       const f = facs[0];
       a.skip = occupied(bk[f], delivery);
       if (!a.skip && occupied(bk[f], next)) { a.extendedFrom = next; next = nextDelivery(area, next); a.next = next; }
@@ -248,6 +255,7 @@ export async function computeOrder(env, { today = todayJST(), nominal } = {}) {
 export function orderText(o) {
   const parts = [];
   for (const a of o.areas) {
+    if (a.closed) continue; // 業者の休業日は発注文に入れない
     let s = `📋 ${a.area} ${mdw(a.delivery)}\n`; // 例：📋 富士宮 11/18（水）
     for (const f of a.facilities) {
       s += `\n【${f.label}】\n`;
@@ -258,6 +266,7 @@ export function orderText(o) {
     }
     parts.push(s.trim());
   }
+  if (!parts.length) return "（今回、業者への発注はありません）";
   return parts.join("\n\n") + "\n\nよろしくお願いします。";
 }
 
@@ -266,7 +275,7 @@ const T = (text, o = {}) => ({ type: "text", text: String(text), wrap: true, siz
 function card(o, id) {
   const body = [];
   for (const a of o.areas) {
-    body.push(T(a.skip ? `${a.area}：${mdw(a.delivery)} 連泊中のため納品なし` : `${a.area}：${mdw(a.delivery)} 納品 → ${mdw(a.next)}まで${a.extendedFrom ? `（${md(a.extendedFrom)}は連泊でスキップ見込み）` : ""}`, { weight: "bold", size: "sm", margin: body.length ? "lg" : "none" }));
+    body.push(T(a.closed ? `${a.area}：${mdw(a.delivery)} 業者休業のため納品なし → 次の納品 ${mdw(a.nextReal)}まで今の在庫で` : a.skip ? `${a.area}：${mdw(a.delivery)} 連泊中のため納品なし` : `${a.area}：${mdw(a.delivery)} 納品 → ${mdw(a.next)}まで${a.extendedFrom ? `（${md(a.extendedFrom)}は連泊でスキップ見込み）` : ""}`, { weight: "bold", size: "sm", margin: body.length ? "lg" : "none" }));
     for (const f of a.facilities) {
       const cl = f.cleanings.map(c => `${md(c.date)} ${c.n}名${c.k}泊`).join("・") || "清掃なし";
       body.push(T(`【${f.label}】清掃 ${cl}`, { color: "#555555", margin: "sm" }));
